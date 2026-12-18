@@ -1,0 +1,16 @@
+model/
+.runtime/
+.env
+**/secrets.h
+__pycache__/
+**/.pio/
+ERP22/
+.env.*
+.venv/
+*.log
+*.bin
+*.sqlite*
+*.key
+*.pem
+*.pyc
+.vscode/

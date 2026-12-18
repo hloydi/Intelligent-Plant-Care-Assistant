@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#164b3c"><title>PlantCare · Наблюдения</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5ee;color:#153e33;font:16px/1.45 system-ui,sans-serif}
+main{width:min(100%,520px);margin:auto;padding:20px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{margin-bottom:20px;font-size:21px;font-weight:700}small,p{font-size:14px;color:#526b61;font-weight:400}
+section{background:white;border-radius:24px;padding:18px;box-shadow:0 6px 25px #174b3a09}
+h1{font-size:25px;letter-spacing:-.7px;margin:0 0 6px}p{margin:5px 0 16px}
+figure{margin:0 0 14px;border-radius:16px;background:#e6efdc;overflow:hidden;display:grid;place-items:center}
+figure svg,img{width:100%;height:clamp(170px,29vh,300px);object-fit:contain}
+button{border:0;font:600 16px system-ui;color:white;border-radius:14px;background:#164b3c;min-height:51px;width:100%;cursor:pointer}
+button+button{background:#e8f0e2;color:#164b3c;margin-top:8px}button:disabled{opacity:.55}
+#status{margin:12px 0 0;font-weight:600;overflow-wrap:anywhere}#hint{display:block;margin-top:4px}
+header small{font-size:13px}section{margin-bottom:16px;border:1px solid #dce6db;border-radius:20px}
+h2{font-size:19px;margin:0}#metrics{display:grid;grid-template-columns:1fr 1fr;margin:14px 0;gap:10px}
+#metrics b{font-size:clamp(23px,7vw,30px);font-weight:600;display:block;white-space:nowrap}
+#metrics div+div{border-left:1px solid #dce6db;padding-left:15px}
+#metrics small,#stamp,#frameStatus,#frameClimate,#reportTime{display:block;font-size:13px}
+#stamp{margin-top:8px}summary{cursor:pointer;font-weight:600;padding:6px 0}
+canvas{width:100%;height:174px;display:block}details{border-top:1px solid #e4ece1;padding-top:6px;margin-top:12px}
+#frame,#reportImage,#preview{height:auto;border-radius:12px;margin:10px 0}
+img:not([hidden]){display:block}#report{overflow-wrap:anywhere;margin-top:8px}
+#frameStatus,#reportTime{margin-top:4px}#frameClimate:empty{display:none}
+@media(max-width:370px){main{padding:12px}section{padding:14px}}
+</style>
+<main><header><span>PlantCare</span><small id="network">Подключение…</small></header>
+<section><div class="row"><h2>Микроклимат</h2><small>DHT11</small></div>
+<small id="stamp">Проверяю датчик…</small>
+<div id="metrics"><div><small>Температура</small><b><span id="t">—</span> °C</b></div>
+<div><small>Влажность</small><b><span id="h">—</span> %</b></div></div>
+<details id="graphs"><summary>Графики измерений</summary>
+<small>Температура, °C</small><canvas id="tc" aria-label="Температура"></canvas><small id="tr"></small>
+<p></p><small>Влажность, %</small><canvas id="hc" aria-label="Влажность"></canvas><small id="hr"></small></details></section>
+<section><div class="row"><h2>Камера</h2><small>ESP32-CAM</small></div>
+<small id="frameStatus">Ожидание кадра…</small>
+<img id="frame" hidden alt="Последний кадр ESP32-CAM"><small id="frameClimate"></small></section>
+<section><h2>Анализ растения</h2><small id="reportTime"></small>
+<div id="report">Ожидание результата…</div>
+<details hidden id="sourcePhoto"><summary>Снимок из отчёта</summary><img id="reportImage" alt="Фото, по которому сделано заключение"></details></section>
+<div id="diary" data-phone></div><script src="/diary.js"></script>
+<section><h2>Проверить другое фото</h2>
+<p>Сними растение целиком при рассеянном свете. Постарайся уместить в кадр крону и горшок.</p>
+<img hidden alt="Снимок растения" id="preview">
+<input id="camera" type="file" accept="image/*" capture="environment" hidden>
+<input id="gallery" type="file" accept="image/*" hidden>
+<button id="shoot">Сфотографировать растение</button><button id="pick">Выбрать из галереи</button>
+<div role="status" id="status"></div><small id="hint">фото обрабатываются ИИ и появляются на панели</small>
+</section>
+</main>
+<script src="/charts.js"></script><script src="/report.js"></script><script>
+const $=id=>document.getElementById(id), key=location.hash.slice(1)
+let busy=false
+function lock(value){busy=value;$('shoot').disabled=$('pick').disabled=value||!key}
+function show(message,hint=''){$('status').textContent=message;$('hint').textContent=hint}
+async function request(path,body){
+ const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),15000)
+ try{
+  const headers={'X-PlantCare':key}
+  if(body)headers['Content-Type']='application/octet-stream'
+  const r=await fetch('/api/'+path,{method:body?'POST':'GET',headers,body,signal:ctrl.signal})
+  if(r.status===403)throw Error('Отсканируй актуальный QR-код на ПК.')
+  if(r.status===409)throw Error('Другой снимок ещё обрабатывается. Подожди немного.');if(!r.ok)throw Error('Проверь запуск PlantCare на ПК.')
+  return await (body?r.text():path==='camera.jpg'?r.blob():r.json())
+ }finally{clearTimeout(timer)}
+}
+let historyPoints=[],frameTimeShown=0,reportShown=0,loading=false
+const stamp=t=>new Date(t).toLocaleString('ru-RU')
+function draw(){
+ if(!$('graphs').open||!historyPoints.length)return
+ chart(historyPoints,'t','#ca6638');chart(historyPoints,'h','#15837a')
+}
+$('graphs').ontoggle=draw
+window.addEventListener('resize',draw)
+async function cameraFrame(time,points){
+ const img=$('frame')
+ if(!time){
+  img.hidden=true;frameTimeShown=0;$('frameClimate').textContent=''
+  $('frameStatus').textContent='Ожидание кадра…';return
+ }
+ if(frameTimeShown!==time){
+  const url=URL.createObjectURL(await request('camera.jpg'))
+  if(img.src)URL.revokeObjectURL(img.src)
+  img.src=url;img.hidden=false;frameTimeShown=time
+  const p=points.slice().reverse().find(p=>p.time<=time && time-p.time<=12000)
+  $('frameClimate').textContent=p?'При съёмке · '+num(p.t)+' °C · '+num(p.h)+' % · '+clock(p.time):'Свежих замеров для этого кадра нет'
+ }
+ $('frameStatus').textContent=(Date.now()-time>90000?'Последний кадр · ':'Раз в минуту · ')+stamp(time)
+}
+async function data(){
+ const {points,result,pending,frameTime}=await request('data'),p=points.at(-1)
+ historyPoints=points
+ $('network').textContent='● ПК подключён'
+ $('stamp').textContent=p? (Math.abs(Date.now()-p.time)<12000?'В сети · ':'Нет свежих данных · ')+stamp(p.time):'Нет замеров'
+ $('t').textContent=p?num(p.t):'—';$('h').textContent=p?num(p.h):'—'
+ $('graphs').hidden=!p;draw()
+ if(!result){
+  reportShown=0;$('reportTime').textContent='';$('sourcePhoto').hidden=true
+  $('report').textContent=pending?'ИИ анализирует снимок…':'Ожидание результата…'
+ }else if(result.time!==reportShown){
+  $('reportTime').textContent='Qwen2.5-VL · '+stamp(result.time)
+  $('sourcePhoto').hidden=!result.image
+  if(result.image)$('reportImage').src='data:image/jpeg;base64,'+result.image
+  if(result.error)$('report').textContent=result.error
+  else renderReport($('report'),result)
+  reportShown=result.time
+ }
+ try{await cameraFrame(frameTime,points)}catch{$('frameStatus').textContent='Не удалось получить кадр';$('frame').hidden=true;$('frameClimate').textContent=''}
+ return result
+}
+async function refresh(){
+ if(busy||loading||document.hidden)return
+ loading=true
+ try{await data()}catch(e){$('network').textContent='Нет связи с ПК';$('stamp').textContent='Нет обновлений. '+e.message}
+ finally{loading=false}
+}
+async function resize(file){
+ const img=new Image(),url=URL.createObjectURL(file)
+ try{
+  img.src=url;await img.decode()
+  const scale=Math.min(1,1440/Math.max(img.naturalWidth,img.naturalHeight))
+  const c=document.createElement('canvas')
+  c.width=Math.round(img.naturalWidth*scale);c.height=Math.round(img.naturalHeight*scale)
+  c.getContext('2d').drawImage(img,0,0,c.width,c.height)
+  const blob=await new Promise(resolve=>c.toBlob(resolve,'image/jpeg',.88))
+  if(!blob||blob.size>5000000)throw Error()
+  return blob
+ }catch{throw Error('Не удалось прочитать фото. Попробуй JPEG или сделай новый снимок.')}
+ finally{URL.revokeObjectURL(url)}
+}
+async function send(e){
+ const file=e.target.files[0];if(!file||busy)return
+ e.target.value='';lock(true);show('Подготовка снимка…')
+ try{
+  const blob=await resize(file),img=$('preview')
+  if(img.src)URL.revokeObjectURL(img.src)
+  img.src=URL.createObjectURL(blob);img.hidden=false
+  show('Отправляю на ПК…')
+  const previous=await data()
+  await request('photo',blob)
+  show('Анализирую растение… Первый запуск может занять до пяти минут.')
+  for(let i=0;i<210;i++){
+   await new Promise(resolve=>setTimeout(resolve,1500))
+   const r=await data()
+   if(!r||r.time&&r.time===previous?.time)continue
+   if(r.error){show(r.error);return}
+   show('','Подсказки ИИ не заменяют осмотр растения.')
+   renderReport($('status'),r)
+   return
+  }
+  show('Нет ответа от модели. Проверь запуск bridge.py на ПК.')
+ }catch(err){show(err.name==='TypeError'||err.name==='AbortError'?'Проверь Wi-Fi и связь с ПК.':err.message)}
+ finally{lock(false)}
+}
+$('shoot').onclick=()=>$('camera').click()
+$('pick').onclick=()=>$('gallery').click()
+$('camera').onchange=$('gallery').onchange=send
+lock(false)
+if(key){refresh();setInterval(refresh,6000);document.addEventListener('visibilitychange',refresh)}
+else{show('Открой страницу по QR-коду на ПК.');$('network').textContent='Нужен QR-код';$('stamp').textContent='Отсканируй QR-код на ПК для доступа к наблюдениям.'}
+</script></html>

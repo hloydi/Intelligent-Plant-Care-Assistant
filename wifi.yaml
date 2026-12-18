@@ -1,0 +1,17 @@
+services:
+  phone:
+    image: nginx:alpine
+    depends_on: [red]
+    ports:
+      - "${PLANT_IP:?Specify LAN address}:1885:80"
+    volumes:
+      - ./phone:/site:ro
+      - ./red/public:/panel:ro
+      - ./.runtime/phone.conf:/etc/nginx/conf.d/default.conf:ro
+  broker:
+    ports:
+      - "${PLANT_IP:?Specify LAN address}:1884:1884"
+    volumes:
+      - ./wifi.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./.runtime/passwd:/mosquitto/config/passwd:ro
+      - ./station.acl:/mosquitto/config/station.acl:ro

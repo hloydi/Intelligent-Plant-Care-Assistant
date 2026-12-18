@@ -1,0 +1,34 @@
+name: plantcare
+services:
+  diary:
+    image: python:3.12-alpine
+    restart: unless-stopped
+    command: ["python","-Bu","/app/diary.py"]
+    volumes:
+      - ./diary.py:/app/diary.py:ro
+      - diary-data:/data
+  broker:
+    image: eclipse-mosquitto:2
+    ports:
+      - "127.0.0.1:1883:1883"
+    volumes:
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+  red:
+    image: nodered/node-red:4.1
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:1880/api/data').then(r=>process.exit(r.ok?0:1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 8s
+    depends_on: [broker, diary]
+    ports:
+      - "127.0.0.1:1880:1880"
+    volumes:
+      - red-data:/data
+      - ./red:/project:ro
+    environment:
+      FLOWS: /project/flows.json
+    command: ["--settings","/project/settings.js"]
+volumes:
+  diary-data:
+  red-data:

@@ -1,0 +1,294 @@
+[
+  {
+    "id": "plant",
+    "type": "tab",
+    "label": "Уход за растением"
+  },
+  {
+    "id": "mq",
+    "type": "mqtt-broker",
+    "name": "Mosquitto",
+    "broker": "broker",
+    "port": "1883",
+    "protocolVersion": "4",
+    "cleansession": true,
+    "autoConnect": true
+  },
+  {
+    "id": "climate",
+    "z": "plant",
+    "type": "mqtt in",
+    "name": "plant/climate",
+    "x": 150,
+    "y": 80,
+    "wires": [
+      [
+        "climateFn"
+      ]
+    ],
+    "broker": "mq",
+    "topic": "plant/climate",
+    "qos": "0",
+    "datatype": "json"
+  },
+  {
+    "id": "result",
+    "z": "plant",
+    "type": "mqtt in",
+    "name": "plant/result",
+    "x": 150,
+    "y": 370,
+    "wires": [
+      [
+        "resultFn"
+      ]
+    ],
+    "broker": "mq",
+    "topic": "plant/result",
+    "qos": "0",
+    "datatype": "json"
+  },
+  {
+    "id": "climateFn",
+    "z": "plant",
+    "type": "function",
+    "name": "Проверка и история",
+    "x": 470,
+    "y": 80,
+    "wires": [],
+    "func": "const {t,h,source}=msg.payload;\nif(!Number.isFinite(t)||!Number.isFinite(h)||h<0||h>100||t<0||t>60)return;\nconst now=Date.now();\nif(source==='USB' && now-(flow.get('wifi')||0)<12000)return;\nif(source==='Wi-Fi')flow.set('wifi',now);\nlet a=flow.get('history','disk')||[];\na.push({t,h,source,time:now});\nflow.set('history',a.slice(-1800),'disk');\nnode.status({fill:'green',shape:'dot',text:t+' °C · '+h+' % · '+source});\nglobal.get('diary').save('readings',[a[a.length-1]]);",
+    "outputs": 1
+  },
+  {
+    "id": "resultFn",
+    "z": "plant",
+    "type": "function",
+    "name": "Результат анализа",
+    "x": 470,
+    "y": 370,
+    "wires": [],
+    "func": "flow.set('result',msg.payload);flow.set('pending',0);\nconst {time,digest,error,reading,report}=msg.payload;global.get('diary').save('result',{time,digest,error,reading,report});",
+    "outputs": 1
+  },
+  {
+    "id": "data",
+    "z": "plant",
+    "type": "http in",
+    "name": "/api/data",
+    "x": 150,
+    "y": 160,
+    "wires": [
+      [
+        "dataFn"
+      ]
+    ],
+    "url": "/api/data",
+    "method": "get",
+    "upload": false
+  },
+  {
+    "id": "dataFn",
+    "z": "plant",
+    "type": "function",
+    "name": "Данные панели",
+    "x": 470,
+    "y": 160,
+    "wires": [
+      [
+        "dataResp"
+      ]
+    ],
+    "func": "msg.payload={frameTime:flow.get('frameTime')||0,points:(flow.get('history','disk')||[]).slice(-300),result:flow.get('result')||null,pending:Date.now()-(flow.get('pending')||0)<310000};return msg;",
+    "outputs": 1
+  },
+  {
+    "id": "dataResp",
+    "z": "plant",
+    "type": "http response",
+    "name": "Ответ",
+    "x": 760,
+    "y": 160,
+    "wires": []
+  },
+  {
+    "id": "photo",
+    "z": "plant",
+    "type": "http in",
+    "name": "/api/photo",
+    "x": 150,
+    "y": 260,
+    "wires": [
+      [
+        "photoFn"
+      ]
+    ],
+    "url": "/api/photo",
+    "method": "post",
+    "upload": false
+  },
+  {
+    "id": "photoFn",
+    "z": "plant",
+    "type": "function",
+    "name": "Приём снимка",
+    "x": 470,
+    "y": 260,
+    "wires": [
+      [
+        "photoResp"
+      ],
+      [
+        "upload"
+      ]
+    ],
+    "func": "const p=msg.payload;\nif(!Buffer.isBuffer(p)||p.length>5000000){msg.statusCode=400;msg.payload='Invalid';return msg;}\nif(Date.now()-(flow.get('pending')||0)<310000){if(!msg.res)return null;msg.statusCode=409;msg.payload='Busy';return msg;}\nflow.set('pending',Date.now());flow.set('result',null);\nnode.send([null,{payload:p}]);msg.payload='OK';return msg;",
+    "outputs": 2
+  },
+  {
+    "id": "photoResp",
+    "z": "plant",
+    "type": "http response",
+    "name": "Ответ",
+    "x": 760,
+    "y": 260,
+    "wires": []
+  },
+  {
+    "id": "upload",
+    "z": "plant",
+    "type": "mqtt out",
+    "name": "Снимок → Qwen2.5-VL",
+    "x": 800,
+    "y": 310,
+    "wires": [],
+    "broker": "mq",
+    "topic": "plant/photo",
+    "qos": "0",
+    "retain": "false"
+  },
+  {
+    "id": "camera",
+    "type": "mqtt in",
+    "broker": "mq",
+    "topic": "plant/camera",
+    "datatype": "buffer",
+    "qos": "0",
+    "name": "ESP32-CAM",
+    "z": "plant",
+    "x": 150,
+    "y": 460,
+    "wires": [
+      [
+        "cacheFrame"
+      ]
+    ]
+  },
+  {
+    "id": "cacheFrame",
+    "type": "function",
+    "z": "plant",
+    "x": 450,
+    "y": 460,
+    "name": "Последний кадр",
+    "func": "const p=msg.payload;if(!Buffer.isBuffer(p)||p.length<4||p.length>5000000||p.readUInt16BE(0)!==65496)return null;flow.set('frame',p);flow.set('frameTime',Date.now());global.get('diary').save('frame/'+flow.get('frameTime'),p);return msg;",
+    "outputs": 1,
+    "wires": [
+      [
+        "upload"
+      ]
+    ]
+  },
+  {
+    "id": "getFrame",
+    "type": "http in",
+    "method": "get",
+    "url": "/api/camera.jpg",
+    "name": "Кадр ESP32-CAM",
+    "z": "plant",
+    "x": 150,
+    "y": 540,
+    "wires": [
+      [
+        "readFrame"
+      ]
+    ]
+  },
+  {
+    "id": "readFrame",
+    "type": "function",
+    "name": "JPEG",
+    "z": "plant",
+    "x": 450,
+    "y": 540,
+    "outputs": 1,
+    "wires": [
+      [
+        "frameResponse"
+      ]
+    ],
+    "func": "msg.headers={'Content-Type':'image/jpeg','Cache-Control':'no-store'};msg.payload=flow.get('frame');if(!msg.payload){msg.statusCode=404;msg.payload='';}return msg;"
+  },
+  {
+    "id": "frameResponse",
+    "type": "http response",
+    "name": "Снимок",
+    "z": "plant",
+    "x": 760,
+    "y": 540,
+    "wires": []
+  },
+  {
+    "id": "diaryget",
+    "type": "http in",
+    "z": "plant",
+    "method": "get",
+    "url": "/api/diary/:action/:arg",
+    "name": "Дневник",
+    "x": 150,
+    "y": 620,
+    "wires": [
+      [
+        "diaryFn"
+      ]
+    ]
+  },
+  {
+    "id": "diarypost",
+    "type": "http in",
+    "z": "plant",
+    "method": "post",
+    "url": "/api/diary/:action/:arg",
+    "name": "Итог по запросу",
+    "x": 150,
+    "y": 680,
+    "wires": [
+      [
+        "diaryFn"
+      ]
+    ]
+  },
+  {
+    "id": "diaryFn",
+    "type": "function",
+    "z": "plant",
+    "name": "Дневник наблюдений",
+    "x": 460,
+    "y": 650,
+    "func": "return await global.get('diary').respond(msg);",
+    "outputs": 1,
+    "wires": [
+      [
+        "diaryResp"
+      ]
+    ]
+  },
+  {
+    "id": "diaryResp",
+    "type": "http response",
+    "z": "plant",
+    "name": "Ответ",
+    "x": 760,
+    "y": 650,
+    "wires": []
+  }
+]

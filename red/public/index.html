@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PlantCare · Микроклимат</title><link rel="stylesheet" href="style.css"></head>
+<body><main>
+<header><b><svg width="35" height="35" viewBox="0 0 40 40"><rect width="40" height="40" rx="12" fill="#204c40"/><path d="M10 28Q5 9 31 8Q33 33 12 30L26 14Z" fill="#cff299"/></svg>PlantCare</b><span id="state" class="off">Подключение…</span></header>
+<div class="row"><h1>Микроклимат растения</h1><small id="stamp"></small></div>
+<section>
+<article><h2><i class="dot" style="background:#d36b38"></i>Температура воздуха</h2><strong id="t">—</strong><em>°C</em><canvas id="tc" aria-label="График температуры"></canvas><small id="tr"></small></article>
+<article><h2><i class="dot" style="background:#14817d"></i>Влажность воздуха</h2><strong id="h">—</strong><em>%</em><canvas id="hc" aria-label="График влажности"></canvas><small id="hr"></small></article>
+</section>
+<article style="margin-top:18px">
+<div class="row"><h2>Камера ESP32-CAM</h2><small id="frameStatus">Ожидание кадра · съёмка раз в минуту</small></div>
+<a href="/api/camera.jpg" target="_blank" rel="noopener"><img hidden id="frame" alt="Последний кадр ESP32-CAM. Открыть в полном размере" style="margin-top:14px;height:auto;max-height:380px;border-radius:12px;background:#edf3e6"></a>
+<small id="frameClimate" style="display:block;text-align:center;margin-top:8px"></small>
+</article>
+<article id="leaf"><figure><svg id="art" width="188" height="162" viewBox="0 0 200 170"><path d="M99 158Q110 88 64 44M100 140Q90 90 159 47" fill="none" stroke="#226552" stroke-width="4"/><path d="M96 95Q30 99 23 24Q91 19 96 95" fill="#7fac62"/><path d="M104 108Q95 37 183 15Q187 112 104 108" fill="#297459"/><path d="M111 100L169 34M91 87L37 36M130 78L133 51M143 63L162 62" fill="none" stroke="#d7edbd" stroke-width="2"/><path d="M66 128H137L128 166H75Z" fill="#c48052"/></svg><img hidden id="preview" alt="Последний снимок"></figure>
+<div><h2>Анализ растения</h2><div id="message">Сфотографируй комнатное растение целиком</div>
+<p>Покажи крону и горшок. ИИ оценит видимые признаки и предложит уход с учётом свежих замеров DHT11. Выводы по фото предварительные.</p>
+<input hidden type="file" id="file" accept="image/jpeg,image/png,image/webp"><button id="choose">Выбрать снимок</button>
+<small id="details" style="display:block">Локальная обработка · до 5 МБ</small></div></article>
+<div id="diary"></div><script src="diary.js"></script>
+<footer class="row"><span>ESP32 · DHT11 · MQTT · Node-RED</span><a href="/editor/">Открыть схему Node-RED ↗</a></footer>
+</main><script src="report.js"></script><script src="charts.js"></script><script src="panel.js?v=7"></script></body></html>
